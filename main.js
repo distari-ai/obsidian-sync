@@ -34,17 +34,38 @@ function normalizeApiBase(value) {
   }
   return url.origin;
 }
+var RATE_LIMIT_RETRIES = 30;
+var RATE_LIMIT_RESERVE = 40;
 var DistariApi = class {
   base;
   token;
   transport;
-  constructor(base, token, transport2) {
+  sleep;
+  constructor(base, token, transport2, sleep = (ms) => new Promise((resolve) => {
+    window.setTimeout(resolve, ms);
+  })) {
     this.base = base;
     this.token = token;
     this.transport = transport2;
+    this.sleep = sleep;
+  }
+  /** A large library is one request per paper, so it has to wait out the account rate limit. */
+  async send(path) {
+    for (let attempt = 0; ; attempt += 1) {
+      const response = await this.transport(`${this.base}/api/v1${path}`, this.token);
+      const header = (name) => Object.entries(response.headers).find(([key]) => key.toLowerCase() === name)?.[1];
+      if (response.status !== 429) {
+        const left = /;r=(\d+)/.exec(header("ratelimit") ?? "")?.[1];
+        if (left && Number(left) < RATE_LIMIT_RESERVE) await this.sleep(2e3);
+        return response;
+      }
+      if (attempt === RATE_LIMIT_RETRIES) return response;
+      const after = Number(header("retry-after"));
+      await this.sleep(Math.min(after > 0 ? after : 1, 60) * 1e3);
+    }
   }
   async get(path, missingIsNull = false) {
-    const response = await this.transport(`${this.base}/api/v1${path}`, this.token);
+    const response = await this.send(path);
     if (missingIsNull && response.status === 404) return null;
     if (response.status < 200 || response.status >= 300) {
       let message = `Distari API returned ${response.status}.`;
@@ -59,7 +80,7 @@ var DistariApi = class {
   }
   async noteAsset(id) {
     if (!/^[0-9a-f-]{36}$/.test(id)) throw new Error("Invalid note image id.");
-    const response = await this.transport(`${this.base}/api/v1/note-assets/${id}`, this.token);
+    const response = await this.send(`/note-assets/${id}`);
     const mime = Object.entries(response.headers).find(([key]) => key.toLowerCase() === "content-type")?.[1]?.split(";")[0];
     const extension = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif" }[mime ?? ""];
     if (response.status !== 200 || !response.bytes || !extension || response.bytes.byteLength < 1 || response.bytes.byteLength > 10 * 1024 * 1024) throw new Error("Note image could not be downloaded. Retry sync; the note has not been replaced.");
@@ -514,13 +535,13 @@ ${text}
 
 ` : "";
 }
-function renderPaper(paper, summary, notes, path, notePaths, siteUrl) {
+function renderPaper(paper, summary, notes, path, notePaths, appUrl) {
   const related = notes.filter((note) => note.file_id === paper.id || note.links.some((link2) => link2.kind === "paper" && link2.id === String(paper.id)) || (note.citations ?? []).some((citation) => citation.file_id === paper.id));
   let updatedAt = newer(paper.updated_at, summary?.summarized_at);
   for (const note of related) updatedAt = newer(updatedAt, note.updated_at);
   const authors = (paper.authors ?? []).map((author) => author.full_name).filter(Boolean);
   const tags = (paper.tags ?? []).map((tag) => tag.name).filter((name) => Boolean(name));
-  const link = `${siteUrl}/workspace/${paper.project_id}/library?paper=${paper.id}`;
+  const link = `${appUrl}/workspace/${paper.project_id}/library?paper=${paper.id}`;
   const front = [
     "---",
     `title: ${yaml(paper.title)}`,
@@ -556,9 +577,9 @@ ${related.map((note) => `- ${wikilink(notePaths.get(note.id), note.title ?? "Unt
   }
   return { key: `paper:${paper.id}`, path, sourceUpdatedAt: updatedAt, content: front + body };
 }
-function renderNote(note, path, paperPaths, notePaths, siteUrl) {
+function renderNote(note, path, paperPaths, notePaths, appUrl) {
   const title = note.title?.trim() || "Untitled note";
-  const source = `${siteUrl}/workspace/${note.project_id}/library?note=${encodeURIComponent(note.id)}`;
+  const source = `${appUrl}/workspace/${note.project_id}/library?note=${encodeURIComponent(note.id)}`;
   const linkedPapers = /* @__PURE__ */ new Set();
   if (note.file_id != null) linkedPapers.add(note.file_id);
   for (const link of note.links) {
@@ -619,13 +640,13 @@ var VaultSync = class {
   state;
   persist;
   rootFolder;
-  siteUrl;
-  constructor(vault, state, persist, rootFolder, siteUrl = "https://distari.com") {
+  appUrl;
+  constructor(vault, state, persist, rootFolder, appUrl = "https://distari.com") {
     this.vault = vault;
     this.state = state;
     this.persist = persist;
     this.rootFolder = rootFolder;
-    this.siteUrl = siteUrl;
+    this.appUrl = appUrl;
   }
   async project(project, api) {
     const [papers, allNotes] = await Promise.all([api.papers(project.id), api.notes(project.id)]);
@@ -648,7 +669,7 @@ var VaultSync = class {
       notes,
       paperPaths.get(paper.id),
       notePaths,
-      this.siteUrl
+      this.appUrl
     ));
     for (const original of notes) {
       const note = { ...original };
@@ -667,7 +688,7 @@ var VaultSync = class {
         if (!existing) await this.vault.createBinary(`${folder}/Assets/${name}`, asset.bytes);
         note.body_md = note.body_md.replaceAll(`distari://note-asset/${id}`, `../Assets/${name}`);
       }
-      items.push(renderNote(note, notePaths.get(note.id), paperPaths, notePaths, this.siteUrl));
+      items.push(renderNote(note, notePaths.get(note.id), paperPaths, notePaths, this.appUrl));
     }
     const counts = { created: 0, updated: 0, unchanged: 0, conflicts: 0 };
     for (const item of items) counts[await this.write(item)] += 1;
@@ -739,6 +760,7 @@ var VaultSync = class {
 // src/main.ts
 var DEFAULT_DATA = {
   apiUrl: "https://api.distari.com",
+  appUrl: "https://app.distari.com",
   secretName: "",
   rootFolder: "Distari",
   selectedProjectIds: [],
@@ -859,7 +881,7 @@ var DistariPlugin = class extends import_obsidian.Plugin {
       if (selected.length !== this.data.selectedProjectIds.length) {
         throw new Error("A selected project is unavailable. Refresh the project list in settings.");
       }
-      const sync = new VaultSync(new ObsidianVault(this.app), this.data.sync, () => this.save(), root);
+      const sync = new VaultSync(new ObsidianVault(this.app), this.data.sync, () => this.save(), root, this.data.appUrl.replace(/\/+$/, ""));
       let created = 0, updated = 0, conflicts = 0;
       for (const project of selected) {
         const count = await sync.project(project, api);
@@ -889,6 +911,12 @@ var DistariSettings = class extends import_obsidian.PluginSettingTab {
       { name: "Distari API", desc: "Use the hosted API, or a local development server.", render: (setting) => {
         setting.addText((field) => field.setValue(this.plugin.data.apiUrl).onChange(async (value) => {
           this.plugin.data.apiUrl = value.trim();
+          await this.plugin.save();
+        }));
+      } },
+      { name: "Distari web app", desc: "Where links in imported notes open.", render: (setting) => {
+        setting.addText((field) => field.setValue(this.plugin.data.appUrl).onChange(async (value) => {
+          this.plugin.data.appUrl = value.trim() || DEFAULT_DATA.appUrl;
           await this.plugin.save();
         }));
       } },
@@ -960,6 +988,14 @@ var DistariSettings = class extends import_obsidian.PluginSettingTab {
     }
     if (this.projectList !== request) return;
     this.projectList = next;
+    if (next.state === "loaded") {
+      const selected = this.plugin.data.selectedProjectIds;
+      const available = selected.filter((id) => next.projects.some((project) => project.id === id));
+      if (available.length !== selected.length) {
+        this.plugin.data.selectedProjectIds = available;
+        await this.plugin.save();
+      }
+    }
     this.update();
   }
 };

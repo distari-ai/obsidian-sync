@@ -9,19 +9,20 @@ function response(body: unknown, status = 200): ApiResponse {
 }
 function fixture(responses: ApiResponse[]) {
   const calls: string[] = [];
+  const waits: number[] = [];
   const api = new DistariApi(base, token, async (url, secret) => {
     assert.equal(secret, token);
     calls.push(url);
     const next = responses.shift();
     assert.ok(next, `Unexpected API call: ${url}`);
     return next;
-  });
-  return { api, calls };
+  }, async (ms) => { waits.push(ms); });
+  return { api, calls, waits };
 }
 
-for (const status of [401, 403, 429]) {
+for (const status of [401, 403]) {
   void test(`stops on ${status}, surfaces the API error and makes no automatic retry`, async () => {
-    const message = status === 429 ? 'Rate limit exceeded. Retry later.' : 'Invalid or unauthorized token.';
+    const message = 'Invalid or unauthorized token.';
     const { api, calls } = fixture([response({ error: { code: 'refused', message } }, status)]);
     await assert.rejects(api.projects(), { message });
     assert.deepEqual(calls, [`${base}/api/v1/projects`]);
@@ -68,8 +69,8 @@ for (const finalCount of [0, 3]) {
 }
 
 void test('a later pagination failure rejects instead of returning an incomplete import', async () => {
-  const papers = fixture([response({ papers: [{ id: 7 }], pagination: { total_pages: 2 } }), response({ error: { message: 'Slow down' } }, 429)]);
-  await assert.rejects(papers.api.papers('p1'), /Slow down/);
+  const papers = fixture([response({ papers: [{ id: 7 }], pagination: { total_pages: 2 } }), response({ error: { message: 'Unavailable' } }, 503)]);
+  await assert.rejects(papers.api.papers('p1'), /Unavailable/);
   assert.equal(papers.calls.length, 2);
   const notes = fixture([response(Array.from({ length: 200 }, (_, id) => ({ id }))), response({}, 401)]);
   await assert.rejects(notes.api.notes('p1'), /401/);
@@ -111,4 +112,33 @@ void test('note assets validate IDs, MIME type, status and byte limits before re
     await assert.rejects(fixture([{ ...result, body: '', headers: { 'content-type': 'image/png' } }]).api.noteAsset(id), /could not be downloaded/);
   }
   await assert.rejects(fixture([{ status: 200, body: '', bytes: Uint8Array.of(1).buffer, headers: { 'content-type': 'text/html' } }]).api.noteAsset(id), /could not be downloaded/);
+});
+
+void test('a rate limit waits for Retry-After and retries, including note images', async () => {
+  const limited = (headers: Record<string, string>): ApiResponse => ({ status: 429, body: '{}', headers });
+  const { api, calls, waits } = fixture([limited({ 'retry-after': '2' }), limited({}), limited({ 'Retry-After': '600' }), response({ overview: 'Result' })]);
+  assert.deepEqual(await api.summary(1), { overview: 'Result' });
+  assert.equal(calls.length, 4);
+  assert.deepEqual(waits, [2000, 1000, 60_000]);
+  const bytes = Uint8Array.of(1).buffer;
+  const image = fixture([limited({ 'retry-after': '1' }), { status: 200, body: '', bytes, headers: { 'content-type': 'image/png' } }]);
+  assert.deepEqual(await image.api.noteAsset('33333333-3333-4333-8333-333333333333'), { bytes, extension: 'png' });
+  assert.deepEqual(image.waits, [1000]);
+});
+
+void test('an import slows down before it uses up the limit the other apps share', async () => {
+  const left = (count: number): ApiResponse => ({ ...response({ overview: 'Result' }), headers: { RateLimit: `"account";r=${count};t=60` } });
+  const { api, waits } = fixture([left(40), left(39)]);
+  await api.summary(1);
+  assert.deepEqual(waits, []);
+  await api.summary(2);
+  assert.deepEqual(waits, [2000]);
+});
+
+void test('a rate limit that never clears fails with the server message after a bounded wait', async () => {
+  const limited = response({ error: { message: 'Rate limit exceeded. Retry later.' } }, 429);
+  const { api, calls, waits } = fixture(Array.from({ length: 31 }, () => limited));
+  await assert.rejects(api.projects(), { message: 'Rate limit exceeded. Retry later.' });
+  assert.equal(calls.length, 31);
+  assert.equal(waits.length, 30);
 });

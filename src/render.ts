@@ -44,7 +44,7 @@ export function renderPaper(
   notes: DistariNote[],
   path: string,
   notePaths: Map<string, string>,
-  siteUrl: string,
+  appUrl: string,
 ): ExportedItem {
   const related = notes.filter((note) => note.file_id === paper.id ||
     note.links.some((link) => link.kind === 'paper' && link.id === String(paper.id)) ||
@@ -53,7 +53,7 @@ export function renderPaper(
   for (const note of related) updatedAt = newer(updatedAt, note.updated_at);
   const authors = (paper.authors ?? []).map((author) => author.full_name).filter(Boolean);
   const tags = (paper.tags ?? []).map((tag) => tag.name).filter((name): name is string => Boolean(name));
-  const link = `${siteUrl}/workspace/${paper.project_id}/library?paper=${paper.id}`;
+  const link = `${appUrl}/workspace/${paper.project_id}/library?paper=${paper.id}`;
   const front = [
     '---',
     `title: ${yaml(paper.title)}`,
@@ -89,10 +89,10 @@ export function renderNote(
   path: string,
   paperPaths: Map<number, string>,
   notePaths: Map<string, string>,
-  siteUrl: string,
+  appUrl: string,
 ): ExportedItem {
   const title = note.title?.trim() || 'Untitled note';
-  const source = `${siteUrl}/workspace/${note.project_id}/library?note=${encodeURIComponent(note.id)}`;
+  const source = `${appUrl}/workspace/${note.project_id}/library?note=${encodeURIComponent(note.id)}`;
   const linkedPapers = new Set<number>();
   if (note.file_id != null) linkedPapers.add(note.file_id);
   for (const link of note.links) {

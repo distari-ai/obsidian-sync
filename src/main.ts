@@ -15,6 +15,8 @@ import { VaultSync, type SyncState, type VaultPort } from './sync.ts';
 
 interface PluginData {
   apiUrl: string;
+  /** The Distari web app that note links open, separate from the API (#1992). */
+  appUrl: string;
   secretName: string;
   rootFolder: string;
   selectedProjectIds: string[];
@@ -24,6 +26,7 @@ interface PluginData {
 
 const DEFAULT_DATA: PluginData = {
   apiUrl: 'https://api.distari.com',
+  appUrl: 'https://app.distari.com',
   secretName: '',
   rootFolder: 'Distari',
   selectedProjectIds: [],
@@ -155,7 +158,7 @@ export default class DistariPlugin extends Plugin {
       if (selected.length !== this.data.selectedProjectIds.length) {
         throw new Error('A selected project is unavailable. Refresh the project list in settings.');
       }
-      const sync = new VaultSync(new ObsidianVault(this.app), this.data.sync, () => this.save(), root);
+      const sync = new VaultSync(new ObsidianVault(this.app), this.data.sync, () => this.save(), root, this.data.appUrl.replace(/\/+$/, ''));
       let created = 0, updated = 0, conflicts = 0;
       for (const project of selected) {
         const count = await sync.project(project, api);
@@ -190,6 +193,12 @@ class DistariSettings extends PluginSettingTab {
       { name: 'Distari API', desc: 'Use the hosted API, or a local development server.', render: (setting) => {
         setting.addText((field) => field.setValue(this.plugin.data.apiUrl).onChange(async (value) => {
           this.plugin.data.apiUrl = value.trim();
+          await this.plugin.save();
+        }));
+      } },
+      { name: 'Distari web app', desc: 'Where links in imported notes open.', render: (setting) => {
+        setting.addText((field) => field.setValue(this.plugin.data.appUrl).onChange(async (value) => {
+          this.plugin.data.appUrl = value.trim() || DEFAULT_DATA.appUrl;
           await this.plugin.save();
         }));
       } },
@@ -274,6 +283,15 @@ class DistariSettings extends PluginSettingTab {
     // A newer reload or a closed tab supersedes this result.
     if (this.projectList !== request) return;
     this.projectList = next;
+    if (next.state === 'loaded') {
+      // An archived, deleted or lost project has no toggle, so it could never be deselected.
+      const selected = this.plugin.data.selectedProjectIds;
+      const available = selected.filter((id) => next.projects.some((project) => project.id === id));
+      if (available.length !== selected.length) {
+        this.plugin.data.selectedProjectIds = available;
+        await this.plugin.save();
+      }
+    }
     this.update();
   }
 }

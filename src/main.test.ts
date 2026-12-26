@@ -166,7 +166,7 @@ const configured = { secretName: 'distari-secret', selectedProjectIds: ['p1'], i
 void test('fresh load registers every manual entry point and automatic import lifecycle', async () => {
   const f = fixture();
   await f.plugin.onload();
-  assert.deepEqual(structuredClone(f.plugin.data), { apiUrl: 'https://api.distari.com', secretName: '', rootFolder: 'Distari', selectedProjectIds: [], intervalMinutes: 30, sync: { files: {}, projectFolders: {} } });
+  assert.deepEqual(structuredClone(f.plugin.data), { apiUrl: 'https://api.distari.com', appUrl: 'https://app.distari.com', secretName: '', rootFolder: 'Distari', selectedProjectIds: [], intervalMinutes: 30, sync: { files: {}, projectFolders: {} } });
   assert.equal(f.commands.length, 1);
   assert.equal(f.commands[0].id, 'import-from-distari');
   assert.equal(f.commands[0].name, 'Import from Distari');
@@ -266,6 +266,23 @@ void test('project settings show empty, revoked-token and missing-Keychain state
   await setImmediate();
   await setImmediate();
   assert.ok(!closed.settings.some((setting) => setting.name === 'Research'), 'a closed tab drops a late project list');
+});
+
+void test('loading the project list drops a selection that is no longer available, so import works again', async () => {
+  const f = fixture({ ...configured, selectedProjectIds: ['p1', 'gone'] });
+  await f.plugin.onload();
+  f.setStatus(401);
+  f.tabs[0].display();
+  await until(() => f.rows.includes('Token revoked'));
+  assert.deepEqual(structuredClone(f.plugin.data.selectedProjectIds), ['p1', 'gone']);
+  f.tabs[0].hide();
+  f.setStatus(200);
+  f.tabs[0].display();
+  await until(() => f.settings.some((setting) => setting.name === 'Research'));
+  assert.deepEqual(structuredClone(f.plugin.data.selectedProjectIds), ['p1']);
+  assert.deepEqual((f.saved.at(-1) as { selectedProjectIds: string[] }).selectedProjectIds, ['p1']);
+  await f.plugin.syncNow();
+  assert.match(f.notices.at(-1)!, /1 new/);
 });
 
 void test('uses Keychain and authenticated requestUrl; refuses missing secrets and unsafe origins', async () => {

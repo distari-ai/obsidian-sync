@@ -4,7 +4,7 @@ This Obsidian plugin imports selected Distari projects as Markdown. Each paper g
 
 ## Availability and requirements
 
-As of 2026-11-04, version 0.2.2 is the current release. Install it from Obsidian's community plugins ([directory listing](https://community.obsidian.md/plugins/distari-sync)), or manually from the GitHub releases in [`distari-ai/obsidian-sync`](https://github.com/distari-ai/obsidian-sync). The minimum app version is 1.13.0. Native desktop checks passed on Obsidian 1.13.7 and 1.14.4, and the directory's update from 0.1.1 to 0.2.0 passed on 1.14.5.
+As of 2026-12-26, version 0.2.3 is the current release. Install it from Obsidian's community plugins ([directory listing](https://community.obsidian.md/plugins/distari-sync)), or manually from the GitHub releases in [`distari-ai/obsidian-sync`](https://github.com/distari-ai/obsidian-sync). The minimum app version is 1.13.0. Native desktop checks passed on Obsidian 1.13.7 and 1.14.4, and the directory's update from 0.1.1 to 0.2.0 passed on 1.14.5.
 
 Android acceptance passed on Obsidian 1.15.0 in an Android 16/API 36 ARM64 emulator against dev on 2026-11-04 ([#721](https://github.com/distari-ai/project/issues/721)): fresh Browse install, Keychain connection, paper/note import, rendered wiki links, unchanged repeat and force-stop/relaunch persistence. Obsidian's own update from 0.2.1 to 0.2.2 preserved settings, the Keychain link, checkpoints and file paths while correcting the generated paper backlink. Version 0.2.1 fixed Android compression negotiation; 0.2.2 also fixes bracket-ended paper-link targets. iOS remains untested.
 
@@ -41,7 +41,7 @@ The import is one way, from Distari to Obsidian. It does not upload Obsidian edi
 
 Stored paper/note Markdown links resolve to vault wiki links when their target is imported. Unresolved `distari://` references remain unchanged, including missing targets and reference-style links; the scheme marks an unresolved Distari reference and does not promise an installed deep-link handler. Inline images still use relative paths to downloaded assets. Only the current `distari://` scheme is parsed; retired schemes are not rewritten or resolved. The source note remains unchanged in Distari. Existing locally edited vault files are preserved under the conflict-copy policy above.
 
-The API is paged for papers and notes. The plugin fetches current summaries on each run, then uses source timestamps and content hashes to decide which vault files need an update. A revoked or expired token, a lost project permission, or a failed request stops the current import and displays an error. Completed files keep their checkpoints and are safe to retry.
+The API is paged for papers and notes. The plugin fetches current summaries on each run, then uses source timestamps and content hashes to decide which vault files need an update. The import slows down before it uses up the account's request limit, which your other Distari apps share, and a rate-limited request waits as long as the API asks and retries. A revoked or expired token, a lost project permission, or a failed request stops the current import and displays an error. Refreshing the project list in settings deselects projects that are no longer available. Completed files keep their checkpoints and are safe to retry.
 
 ## Support and API stability
 
@@ -67,3 +67,7 @@ Native installation, import, source updates, local-edit conflicts and token revo
 
 
 Inline note images are fetched with the same read token from `/api/v1/note-assets/<id>` and saved under the project's `Assets/` folder, with portable relative Markdown links. Only the member's own notes are synced. Images are immutable by ID; a locally edited asset is preserved and the source gets a separate content-hash copy. Failed image reads stop before replacing the corresponding note. This endpoint has the same internal-plugin compatibility boundary as the notes endpoint. No vault bytes or image edits are uploaded. Existing assets remain after source note removal so local vault references are not deleted.
+
+## API types for contributors
+
+Source builds use the committed `src/api.gen.ts`; rebuilding the public plugin does not need the Distari service source. In the Distari monorepo, run `npm run api:types` after a contract change and `npm run check:api` to verify freshness. The monorepo-only contract tests also check request paths and generated-field compatibility; they are omitted from the public source export. The raw Obsidian transport and one-way sync behavior remain local to this plugin.

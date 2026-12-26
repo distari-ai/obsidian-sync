@@ -57,20 +57,20 @@ export class VaultSync {
   private readonly state: SyncState;
   private readonly persist: () => Promise<void>;
   private readonly rootFolder: string;
-  private readonly siteUrl: string;
+  private readonly appUrl: string;
 
   constructor(
     vault: VaultPort,
     state: SyncState,
     persist: () => Promise<void>,
     rootFolder: string,
-    siteUrl = 'https://distari.com',
+    appUrl = 'https://distari.com',
   ) {
     this.vault = vault;
     this.state = state;
     this.persist = persist;
     this.rootFolder = rootFolder;
-    this.siteUrl = siteUrl;
+    this.appUrl = appUrl;
   }
 
   async project(project: DistariProject, api: DistariApi): Promise<SyncCounts> {
@@ -93,7 +93,7 @@ export class VaultSync {
     }
     const summaries = await mapLimit(papers, 4, (paper): Promise<DistariSummary | null> => api.summary(paper.id));
     const items: ExportedItem[] = papers.map((paper, index) => renderPaper(
-      paper, summaries[index], notes, paperPaths.get(paper.id)!, notePaths, this.siteUrl,
+      paper, summaries[index], notes, paperPaths.get(paper.id)!, notePaths, this.appUrl,
     ));
     for (const original of notes) {
       const note = { ...original };
@@ -113,7 +113,7 @@ export class VaultSync {
         if (!existing) await this.vault.createBinary(`${folder}/Assets/${name}`, asset.bytes);
         note.body_md = note.body_md.replaceAll(`distari://note-asset/${id}`, `../Assets/${name}`);
       }
-      items.push(renderNote(note, notePaths.get(note.id)!, paperPaths, notePaths, this.siteUrl));
+      items.push(renderNote(note, notePaths.get(note.id)!, paperPaths, notePaths, this.appUrl));
     }
     const counts: SyncCounts = { created: 0, updated: 0, unchanged: 0, conflicts: 0 };
     for (const item of items) counts[await this.write(item)] += 1;

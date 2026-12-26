@@ -10,7 +10,7 @@ export const repositoryFiles = [
   'README.md', 'RELEASE.md', 'VERSIONS.md', 'LICENSE', 'THIRD_PARTY_LICENSES.md',
   'manifest.json', 'versions.json', 'main.js', 'package.json', 'package-lock.json',
   'tsconfig.json', 'esbuild.config.mjs',
-  'src/api.ts', 'src/main.ts', 'src/render.ts', 'src/sync.ts', 'src/sync.test.ts',
+  'src/api.ts', 'src/api.gen.ts', 'src/main.ts', 'src/render.ts', 'src/sync.ts', 'src/sync.test.ts',
   'src/api.test.ts', 'src/render.test.ts', 'src/main.test.ts',
   'scripts/prepare-release.mjs', 'scripts/release.test.mjs',
 ];

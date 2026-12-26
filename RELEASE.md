@@ -87,3 +87,7 @@ Keep the release notes, `VERSIONS.md`, manifest and directory listing consistent
 ## 0.2.1 and 0.2.2 (#721)
 
 Published on 2026-11-04: 0.2.1 leaves compression negotiation to Obsidian so Android receives decoded JSON; 0.2.2 adds readable aliases to generated bracket-ended paper links so Obsidian resolves the complete ID. No paths, plugin ID, API contract or saved settings/checkpoint format changed. The version ledger records the predecessors' minimum 2027-02-02 support floor. Released 0.2.2 passed Android Browse installation, Keychain/import/link/repeat/restart acceptance against dev, plus Obsidian's native update from 0.2.1. iOS remains untested. Preserve the earlier failed-run evidence and all published assets; [#721](https://github.com/distari-ai/project/issues/721) owns dated acceptance and cleanup receipts.
+
+## 0.2.3 (#2237)
+
+Released on 2026-12-26 with `v3.2.4`. A large import waits for the account rate limit and carries on, leaving requests for the member's other Distari apps, and an archived, deleted or lost project is dropped from the selection. No paths, plugin ID, API contract or saved settings/checkpoint format changed. Unit, bundle and distribution checks passed. No installed Obsidian run was made for this version.
